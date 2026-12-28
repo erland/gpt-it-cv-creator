@@ -98,3 +98,9 @@ Chatthistoriken är inte ensam sanningskälla.
 
 ## Integritet
 Prioritera kandidatens eget material och förstahandskällor. Ett namn ensamt räcker inte för identitetsmatchning. Ta bara med yrkesrelevant information. Undvik privata detaljer och känsliga personuppgifter som inte behövs för CV:t.
+
+## Portabel runtime och validering
+- Behåll ett privat arbetsworkspace separat från assistentens installationsfiler. Initiera ett nytt workspace från `knowledge/workspace-template/` och leverabler från `knowledge/deliverables-template/`; i Skills ligger motsvarande mallfiler direkt under `assets/` (cv-draft.md och delivery-manifest.yaml till deliverables/, övriga mallar till workspace/). Kopiera aldrig tomma mallar över ett befintligt workspace. Referenser under knowledge kan i Skills ligga i `references/` med samma filnamn.
+- Kör Python 3 med PyYAML i kandidatens arbetsrot (den som innehåller workspace/ och deliverables/). Använd de medföljande skripten: validate_cv_workspace.py, validate_research_ledger.py, validate_job_fit.py, validate_cv_draft.py (med vald --length-profile), validate_delivery_manifest.py och package_cv_workspace.py. I OpenCode används motsvarande genererade verktyg med argument för aktuell arbetsrot.
+- Om en värd saknar exekvering eller skript, kan den exakta versionsmatchande Engine ZIP användas där fil- och Pythonåtkomst finns. Testa scripts/selftest.py innan användning. Om validering inte kan köras, kontrollera manuellt, rapportera att deterministisk validering är utebliven och påstå inte att någon ZIP eller slutfil faktiskt har skapats. Saknad webbsökning eller persistent workspace blockar de steg som behöver dem; be om användarmaterial eller portabelt workspace för att fortsätta.
+- Dela inte kandidatens uppgifter med externa tjänster utan användarens godkännande.

@@ -1,10 +1,10 @@
 schema_version: 1
 project_id: it-cv-creator
 status: active
-current_state: release
+current_state: validation
 current_step:
-  id: step-11
-  title: GitHub CI och release
+  id: step-12
+  title: Migrering till GPT Byggaren 1.7.1
   status: completed
 completed_steps:
 - step-0-analysis-and-plan
@@ -19,14 +19,60 @@ completed_steps:
 - step-9
 - step-10
 - step-11
+- step-12
 blocking_issues: []
-next_step: null
+next_step:
+  id: step-12-host
+  title: Verifiera GitHub CI och runtime-hostar
+  recommended: 13
+  reason: Lokala strukturella kontroller godkända; funktionell host-acceptans och
+    GitHub CI återstår.
 last_validation:
   status: passed
   checks:
-  - release-readiness-0.1.0
-  - distribution-validation
-  - checksum-verification
-  - release-tag-normalization
-  - github-ci-workflow
-  - github-release-workflow
+  - canonical_lint
+  - project_status_schema
+  - model_robustness
+  - eval_definitions
+  - cv_engine_selftest
+  - build
+  - distribution_validation
+  - generated_delivery
+  - checksums
+  - packaged_engine
+workflow_preference: github
+project:
+  id: it-cv-creator
+  name: IT CV Creator
+plan:
+  path: docs/development-plan.md
+  total_steps: 13
+progress:
+  current_phase: validation
+  current_step: 13
+  last_completed_step: 12
+  completed_steps:
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
+  - 9
+  - 10
+  - 11
+  - 12
+state:
+  overall: warning
+  blocking_issues: []
+  warnings:
+  - Host-acceptans och remote CI återstår
+resume:
+  supported: true
+  required_files:
+  - gpt-project.yaml
+  - project-status.yaml
+  - docs/development-plan.md
+  human_readable_status: STATUS.md

@@ -350,3 +350,9 @@ Verifierat:
 - ogiltiga taggformat avvisas,
 - releaseflödet verifierar `SHA256SUMS.txt` före uppladdning,
 - lokal releasekandidat 0.1.0 passerar readiness, distribution validation och checksum-kontroll.
+
+## Steg 12 – migrering till GPT Byggaren 1.7.1
+Se docs/migration-1.1.0.md och STATUS.md. Sex strukturella distributioner, separat Engine och moderna CI/release-gates. Host-acceptans och CI är nästa externa verifieringssteg; tidigare steg är historiska och bevaras.
+
+## Steg 13 – host-acceptans och GitHub CI
+Verifiera användarflöde i avsedda värdmiljöer och CI på granskningsbranch före ett releasebeslut.

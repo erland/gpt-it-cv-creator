@@ -44,7 +44,7 @@ artifacts:
   approved_sources: workspace/approved-sources.md
   evidence_map: workspace/evidence-map.md
   open_questions: workspace/open-questions.md
-  fit_analysis: workspace/fit-analysis.md
+  fit_analysis: workspace/fit-analysis.yaml
   cv_strategy: workspace/cv-strategy.md
   draft: deliverables/cv-draft.md
   final: deliverables/cv-final.md

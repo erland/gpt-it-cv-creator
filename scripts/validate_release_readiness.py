@@ -1,41 +1,76 @@
 #!/usr/bin/env python3
-from __future__ import annotations
-import argparse, json, subprocess, sys
+"""Verify the canonical packages and CV-specific regression gates."""
+import argparse
+import hashlib
+import json
+import os
 from pathlib import Path
-
-def run(cmd):
-    p=subprocess.run(cmd,text=True,capture_output=True)
-    return p.returncode,(p.stdout+p.stderr).strip()
-
-def gate(gates,name,cmd,blockers):
-    rc,out=run(cmd)
-    gates[name]={'status':'pass' if rc==0 else 'blocked','message':out[-1600:] if out else ('PASS' if rc==0 else 'FAILED')}
-    if rc!=0: blockers.append(name)
-    return rc
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+import yaml
+import jsonschema
 
 def main():
-    ap=argparse.ArgumentParser(); ap.add_argument('--project-root',default='.'); ap.add_argument('--version',default='0.1.0-dev'); ap.add_argument('--out',default='reports/release-readiness.json'); args=ap.parse_args()
-    root=Path(args.project_root).resolve(); py=sys.executable
-    gates={}; blockers=[]; warnings=[]
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--project-root", default=".")
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--prebuilt", action="store_true")
+    args = parser.parse_args()
+    root = Path(args.project_root).resolve()
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    gates = {}
+    def run(name, script, *args, cwd=root):
+        proc = subprocess.run([sys.executable, str(root / "scripts" / script), *args], cwd=cwd, env=env, text=True, capture_output=True)
+        gates[name] = {"passed": proc.returncode == 0, "output": proc.stdout + proc.stderr}
+        print(name, "PASS" if proc.returncode == 0 else "FAIL", proc.stdout, proc.stderr)
+        if proc.returncode:
+            raise RuntimeError(name)
+    try:
+        if any((root / name).exists() for name in ("workspace", "deliverables")):
+            raise RuntimeError("Build only in a clean source checkout, never in a candidate workspace")
+        # Lint a clean isolated source snapshot with the initial state materialized.
+        # The real user workspace is never created, overwritten, or included in the release.
+        with tempfile.TemporaryDirectory() as tmp:
+            snapshot = Path(tmp) / "source"
+            shutil.copytree(root, snapshot, ignore=shutil.ignore_patterns(".git","build","dist","__pycache__","workspace","deliverables"), dirs_exist_ok=True)
+            (snapshot / "workspace").mkdir()
+            shutil.copyfile(snapshot / "knowledge/workspace-template/workflow-state.yaml", snapshot / "workspace/workflow-state.yaml")
+            run("canonical_lint", "lint_gpt_project.py", "--project-root", str(snapshot))
+        status = yaml.safe_load((root / "project-status.yaml").read_text())
+        schema = json.loads((root / "schemas/project-status.schema.json").read_text())
+        jsonschema.Draft202012Validator(schema).validate(status)
+        gates["project_status_schema"] = {"passed": True}
+        run("model_robustness", "validate_model_robustness.py", "--project-root", str(root))
+        run("eval_definitions", "validate_it_cv_evals.py", "--project-root", str(root))
+        run("cv_engine_selftest", "selftest.py")
+        if not args.prebuilt:
+            run("build", "build_distributions.py", "--project-root", str(root), "--version", args.version)
+        run("distribution_validation", "validate_distributions.py", "--project-root", str(root))
+        run("generated_delivery", "validate_generated_delivery.py", "--project-root", str(root), "--version", args.version, "--require-current-targets")
+        dist = root / "dist"
+        for line in (dist / "SHA256SUMS.txt").read_text().splitlines():
+            digest, name = line.split(maxsplit=1)
+            assert hashlib.sha256((dist/name.strip()).read_bytes()).hexdigest() == digest, name
+        gates["checksums"] = {"passed": True}
+        with tempfile.TemporaryDirectory() as tmp:
+            with zipfile.ZipFile(dist / f"it-cv-creator-engine-{args.version}.zip") as z:
+                z.extractall(tmp)
+            engine = Path(tmp)
+            manifest = json.loads((engine / "engine-package.json").read_text())
+            for name, digest in manifest["files"].items():
+                assert hashlib.sha256((engine/name).read_bytes()).hexdigest() == digest, name
+            subprocess.run([sys.executable, str(engine / manifest["entrypoint"])], check=True, env=env)
+        gates["packaged_engine"] = {"passed": True}
+    except Exception as exc:
+        gates["failure"] = {"passed": False, "output": str(exc)}
+    report = {"version": args.version, "structural_verification": "passed" if all(g["passed"] for g in gates.values()) else "failed",
+              "host_acceptance": "not_tested", "release_approval": "pending_host_acceptance", "gates": gates}
+    (root/"reports").mkdir(exist_ok=True)
+    (root/"reports/release-readiness.json").write_text(json.dumps(report, ensure_ascii=False, indent=2)+"\n")
+    return 0 if report["structural_verification"] == "passed" else 1
 
-    # Start from a clean source tree, then rebuild the candidate reproducibly.
-    gate(gates,'hygiene_fix',[py,str(root/'scripts/project_hygiene.py'),'--project-root',str(root),'--mode','final','--fix'],blockers)
-    gate(gates,'lint',[py,str(root/'scripts/lint_gpt_project.py'),'--project-root',str(root)],blockers)
-    gate(gates,'model_robustness',[py,str(root/'scripts/validate_model_robustness.py'),'--project-root',str(root)],blockers)
-    gate(gates,'eval_suite',[py,str(root/'scripts/validate_it_cv_evals.py'),'--project-root',str(root)],blockers)
-    gate(gates,'build',[py,str(root/'scripts/build_distributions.py'),'--project-root',str(root),'--version',args.version],blockers)
-
-    dist=root/'dist'; build=root/'build'
-    chat=dist/f'it-cv-creator-chat-{args.version}.zip'; custom=dist/f'it-cv-creator-custom-gpt-{args.version}.zip'; project=dist/'it-cv-creator-project.zip'
-    gate(gates,'chat_runtime',[py,str(root/'scripts/validate_chat_distribution.py'),'--zip',str(chat),'--version',args.version],blockers)
-    gate(gates,'custom_runtime',[py,str(root/'scripts/validate_custom_gpt_distribution.py'),'--project-root',str(root),'--distribution-root',str(build/'custom-gpt')],blockers)
-    gate(gates,'runtime_parity',[py,str(root/'scripts/validate_runtime_parity.py'),'--project-root',str(root),'--version',args.version,'--json-out','reports/runtime-parity.json','--md-out','reports/runtime-parity.md'],blockers)
-
-    distributions={'project_zip':'ready' if project.exists() else 'blocked','chatgpt_chat':'ready' if chat.exists() else 'blocked','chatgpt_custom':'ready' if custom.exists() else 'blocked'}
-    for k,v in distributions.items():
-        if v=='blocked': blockers.append(k)
-    result='ready' if not blockers and not warnings else ('ready_with_warnings' if not blockers else 'blocked')
-    payload={'schema_version':1,'result':result,'gates':gates,'distributions':distributions,'warnings':warnings,'blockers':sorted(set(blockers))}
-    outp=root/args.out; outp.parent.mkdir(parents=True,exist_ok=True); outp.write_text(json.dumps(payload,ensure_ascii=False,indent=2)+"\n",encoding='utf-8')
-    print(json.dumps(payload,ensure_ascii=False,indent=2)); return 0 if result!='blocked' else 1
-if __name__=='__main__': raise SystemExit(main())
+if __name__ == "__main__":
+    sys.exit(main())

@@ -16,3 +16,6 @@ Skapa faktabaserade, målrollsanpassade CV:n för IT-professionella genom ett ko
 - 2–4 sidors CV med inledande personligt brev,
 - Word/PDF som slutformat,
 - portabelt Markdown/ZIP-workspace.
+
+## Teknik (1.1.0)
+En sammanhållen Skill och sex portabla kandidatdistributioner från samma canonical instruktion. Separat CV Engine med verifierade runtime-skript. Arbetsmallar ligger under knowledge/; den faktiska användararbetsytan ska vara privat och aldrig ingå i projektleveransen. GitHub är projektets versionskälla.
