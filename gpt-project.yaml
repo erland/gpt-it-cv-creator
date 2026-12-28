@@ -5,6 +5,7 @@ project:
   description: Research- och CV-assistent för IT-professionella som verifierar källor
     och skapar målrollsanpassade CV:n.
   author: Erland Lindmark
+  language: sv
 analysis:
   profile: workflow_research_heavy
   model_robustness: stateful
@@ -14,24 +15,37 @@ analysis:
     - runtime_id: chatgpt_chat
       suitability: recommended
       activate_by_default: true
-      rationale: Stödjer research, filer och stegvis arbete i konversation.
-    - runtime_id: chatgpt_custom
-      suitability: recommended
-      activate_by_default: true
-      rationale: Passar interaktiv CV-research och dokumentgenerering.
-    - runtime_id: claude_projects
+      rationale: Kandidatpaket; kräver verifierad webbsökning, filåtkomst, Python/PyYAML
+        och portabelt workspace.
+    - runtime_id: claude_project
       suitability: reduced
       activate_by_default: false
-      rationale: Möjlig senare portering men inte nödvändig för första versionen.
+      rationale: Kandidatpaket; kräver verifierad webbsökning, filåtkomst, Python/PyYAML
+        och portabelt workspace.
+    - runtime_id: claude_skills
+      suitability: reduced
+      activate_by_default: false
+      rationale: Kandidatpaket; kräver verifierad webbsökning, filåtkomst, Python/PyYAML
+        och portabelt workspace.
+    - runtime_id: claude_plugin
+      suitability: reduced
+      activate_by_default: false
+      rationale: Kandidatpaket; kräver verifierad webbsökning, filåtkomst, Python/PyYAML
+        och portabelt workspace.
     - runtime_id: opencode
       suitability: reduced
       activate_by_default: false
-      rationale: Lokal agentruntime är möjlig men inte central för CV-användningsfallet.
+      rationale: Kandidatpaket; kräver verifierad webbsökning, filåtkomst, Python/PyYAML
+        och portabelt workspace.
     - runtime_id: openai_plugin
       suitability: reduced
       activate_by_default: false
-      rationale: Skills kan återanvändas men persistent researchworkspace och dokumentleverans
-        behöver ytterligare runtime-stöd.
+      rationale: Kandidatpaket; kräver verifierad webbsökning, filåtkomst, Python/PyYAML
+        och portabelt workspace.
+    - runtime_id: chatgpt_custom
+      suitability: reduced
+      activate_by_default: false
+      rationale: Historiskt distributionsmål; utfasat.
 instructions:
   canonical: assistant/instructions.md
   core_contract:
@@ -181,7 +195,7 @@ workspace_state:
     persistence: required
     authority: workspace_file
     format: yaml
-    path: project-status.yaml
+    path: workspace/workflow-state.yaml
     conversation_fallback: false
   runtime_preferences:
     chat: conversation_or_file
@@ -205,11 +219,18 @@ structure:
     path: schemas
   templates:
     path: templates
+  knowledge:
+    path: knowledge
+  scripts:
+    path: scripts
+  instructions:
+    path: assistant
 runtime_parity:
   registered_runtimes:
   - chatgpt_chat
-  - chatgpt_custom
-  - claude_projects
+  - claude_project
+  - claude_skills
+  - claude_plugin
   - opencode
   - openai_plugin
 runtime:
@@ -217,40 +238,100 @@ runtime:
   chat_zip:
     enabled: true
     start_here_template: templates/START-HERE.chat.md.tpl
-    include_schemas: false
-    include_templates: false
+    bundle_distribution_engine: false
   custom_gpt:
-    enabled: true
+    enabled: false
     instruction:
       mode: compiled
       max_characters: 8000
     knowledge:
       max_files: 20
       strategy: prioritize
-    builder:
-      runtime_contract: builder/runtime-contract.json
+    builder: {}
     templates:
       capabilities: templates/capabilities.md.tpl
       readme: templates/README.custom-gpt.md.tpl
       validation_report: templates/custom-gpt-validation-report.md.tpl
       compatibility: templates/COMPATIBILITY.md.tpl
   claude:
-    enabled: false
+    enabled: true
+    role: peer_distribution
+    mode: claude_project
+    project:
+      instructions: project/instructions.md
+      knowledge: project/knowledge
+      runtime_contract: project/runtime-contract.json
+    templates:
+      readme: templates/README.claude.md.tpl
+    validation:
+      require_instructions: true
+      require_runtime_contract: true
   opencode:
-    enabled: false
+    enabled: true
+    role: peer_distribution
+    mode: opencode_workspace
+    layout:
+      instructions: AGENTS.md
+      config: opencode.json
+      tools: .opencode/tools
+      runtime_scripts: scripts
+      runtime_contract: .opencode/runtime-contract.json
+      knowledge: knowledge
+    templates:
+      readme: templates/README.opencode.md.tpl
+    skills:
+      enabled: true
+      directory: .opencode/skills
+    validation:
+      require_agents_md: true
+      require_runtime_contract: true
   plugin:
-    enabled: false
+    enabled: true
+    role: peer_distribution
+    mode: openai_plugin
+    layout:
+      manifest_file: plugin.json
+      skills: skills
+      references: references
+      assets: assets
+      scripts: scripts
+    templates:
+      readme: templates/README.plugin.md.tpl
+    validation:
+      require_manifest: true
+      require_skill: true
+      require_skill_frontmatter: true
+  claude_plugin:
+    enabled: true
+    role: peer_distribution
+    mode: claude_plugin
+    templates:
+      readme: templates/README.claude-plugin.md.tpl
 build:
+  deterministic: true
+  create_manifest: true
+  create_checksums: true
+  build_project_zip: true
   build_chat_zip: true
-  build_custom_gpt_zip: true
-  build_claude_zip: false
-  build_opencode_zip: false
-  build_plugin_zip: false
+  build_custom_gpt_zip: false
+  build_claude_project_zip: true
+  build_claude_skills_zip: true
+  build_claude_plugin_zip: true
+  build_opencode_zip: true
+  build_plugin_zip: true
+  direct_downloads_without_github: true
 build_system:
+  runtime_target_contract: 2
+  build_script: scripts/build_distributions.py
+  validation_script: scripts/validate_distributions.py
   targets:
   - project
   - chat
-  - custom-gpt
+  - claude_project
+  - claude_skills
+  - claude_plugin
+  - opencode
+  - plugin
   runtime_targets:
     chat:
       runtime_id: chatgpt_chat
@@ -258,12 +339,49 @@ build_system:
       builder: chat
       artifact_type: chat_zip
       filename_pattern: <project-id>-chat-<version>.zip
-    custom-gpt:
-      runtime_id: chatgpt_custom
-      runtime_key: custom_gpt
-      builder: custom_gpt
-      artifact_type: custom_gpt_zip
-      filename_pattern: <project-id>-custom-gpt-<version>.zip
+    claude_project:
+      runtime_id: claude_project
+      runtime_key: claude
+      builder: claude
+      artifact_type: claude_project_zip
+      filename_pattern: <project-id>-claude-project-<version>.zip
+    claude_skills:
+      runtime_id: claude_skills
+      runtime_key: claude
+      builder: claude_skills
+      artifact_type: claude_skills_zip
+      filename_pattern: <project-id>-claude-skills-<version>.zip
+    claude_plugin:
+      runtime_id: claude_plugin
+      runtime_key: claude_plugin
+      builder: claude_plugin
+      artifact_type: claude_plugin_zip
+      filename_pattern: <project-id>-claude-plugin-<version>.zip
+    opencode:
+      runtime_id: opencode
+      runtime_key: opencode
+      builder: opencode
+      artifact_type: opencode_zip
+      filename_pattern: <project-id>-opencode-<version>.zip
+    plugin:
+      runtime_id: openai_plugin
+      runtime_key: plugin
+      builder: plugin
+      artifact_type: plugin_zip
+      filename_pattern: <project-id>-plugin-<version>.zip
+  output_root: dist
+  working_root: build
+  deterministic_zip: true
+  manifest: true
+  checksums: sha256
+  project_zip_excludes:
+  - build/**
+  - dist/**
+  - .git/**
+  - '**/__pycache__/**'
+  - '**/.pytest_cache/**'
+  - workspace/**
+  - deliverables/**
 ci:
   enabled: true
   workflow: .github/workflows/ci.yml
@@ -277,4 +395,117 @@ testing:
   eval_case_schema: schemas/eval-case.schema.json
 tools:
   contract_version: 1
-  tools: []
+  tools:
+  - id: validate-cv-workspace
+    type: script
+    requirement: recommended
+    purpose: Validera workflow och approval-gate
+    script: scripts/validate_cv_workspace.py
+    deterministic: true
+    mutates_workspace: false
+    working_directory: workspace
+    runtime_fallback: manual
+  - id: validate-research-ledger
+    type: script
+    requirement: recommended
+    purpose: Validera evidens och källgodkännande
+    script: scripts/validate_research_ledger.py
+    deterministic: true
+    mutates_workspace: false
+    working_directory: workspace
+    runtime_fallback: manual
+  - id: validate-job-fit
+    type: script
+    requirement: recommended
+    purpose: Validera kravmatchning
+    script: scripts/validate_job_fit.py
+    deterministic: true
+    mutates_workspace: false
+    working_directory: workspace
+    runtime_fallback: manual
+  - id: validate-cv-draft
+    type: script
+    requirement: recommended
+    purpose: Validera CV-struktur och längd
+    script: scripts/validate_cv_draft.py
+    deterministic: true
+    mutates_workspace: false
+    working_directory: workspace
+    runtime_fallback: manual
+  - id: validate-delivery-manifest
+    type: script
+    requirement: recommended
+    purpose: Validera faktisk filleverans
+    script: scripts/validate_delivery_manifest.py
+    deterministic: true
+    mutates_workspace: false
+    working_directory: workspace
+    runtime_fallback: manual
+  - id: package-cv-workspace
+    type: script
+    requirement: recommended
+    purpose: Paketera research-workspace
+    script: scripts/package_cv_workspace.py
+    deterministic: true
+    mutates_workspace: true
+    working_directory: workspace
+    runtime_fallback: manual
+skills:
+  contract_version: 1
+  schema: schemas/skill-contract.schema.json
+  mode: explicit
+  definitions:
+  - id: it-cv-creator
+    name: it-cv-creator
+    description: Skapa evidensbaserade, målrollsanpassade IT-CV:n genom källgodkännande,
+      research, kravmatchning och verifierad leverans.
+    references:
+    - knowledge/artifact-delivery-contract.md
+    - knowledge/cv-output-contract.md
+    - knowledge/cv-writing-guidelines.md
+    - knowledge/job-fit-contract.md
+    - knowledge/research-evidence-contract.md
+    - knowledge/source-research-guidelines.md
+    assets:
+    - knowledge/workspace-template/approved-sources.md
+    - knowledge/workspace-template/cv-strategy.md
+    - knowledge/workspace-template/education-certifications.md
+    - knowledge/workspace-template/evidence-map.md
+    - knowledge/workspace-template/experience.md
+    - knowledge/workspace-template/fit-analysis.yaml
+    - knowledge/workspace-template/intake.md
+    - knowledge/workspace-template/job-requirements.md
+    - knowledge/workspace-template/open-questions.md
+    - knowledge/workspace-template/profile.md
+    - knowledge/workspace-template/projects.md
+    - knowledge/workspace-template/research-ledger.yaml
+    - knowledge/workspace-template/skills.md
+    - knowledge/workspace-template/source-candidates.md
+    - knowledge/workspace-template/target-role.md
+    - knowledge/workspace-template/workflow-state.yaml
+    - knowledge/deliverables-template/cv-draft.md
+    - knowledge/deliverables-template/delivery-manifest.yaml
+    scripts: &id001
+    - scripts/validate_cv_workspace.py
+    - scripts/validate_research_ledger.py
+    - scripts/validate_job_fit.py
+    - scripts/validate_cv_draft.py
+    - scripts/validate_delivery_manifest.py
+    - scripts/package_cv_workspace.py
+engine:
+  enabled: true
+  resources:
+  - scripts/validate_cv_workspace.py
+  - scripts/validate_research_ledger.py
+  - scripts/validate_job_fit.py
+  - scripts/validate_cv_draft.py
+  - scripts/validate_delivery_manifest.py
+  - scripts/package_cv_workspace.py
+  - knowledge/workspace-template
+  - knowledge/deliverables-template
+  - scripts/selftest.py
+  selftest: scripts/selftest.py
+  required_files: *id001
+  python_dependencies:
+  - PyYAML
+  release_repository: erland/gpt-it-cv-creator

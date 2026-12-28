@@ -43,8 +43,24 @@ def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("draft", nargs="?", default="deliverables/cv-draft.md")
     p.add_argument("--allow-placeholders", action="store_true")
-    p.add_argument("--length-profile", choices=["short", "extended"], default="short")
+    p.add_argument("--length-profile", choices=["short", "extended"], default=None)
     args = p.parse_args()
+
+    if args.length_profile is None:
+        # OpenCode tool wrappers use defaults; resolve the persisted user choice.
+        state = Path("workspace/workflow-state.yaml")
+        if state.is_file():
+            import yaml
+            length = (yaml.safe_load(state.read_text(encoding="utf-8")) or {}).get("cv_length", {})
+            requested = length.get("requested", "short")
+            resolved = length.get("resolved")
+            if requested == "recommended" and resolved not in {"short", "extended"}:
+                fail("recommended CV length must be resolved before drafting")
+            args.length_profile = resolved or requested
+        else:
+            args.length_profile = "short"
+        if args.length_profile not in {"short", "extended"}:
+            fail("invalid persisted CV length profile")
 
     path = Path(args.draft)
     if not path.exists():
